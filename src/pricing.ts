@@ -40,6 +40,10 @@ const KNOWN_PROVIDER_PREFIXES = [
   "vertex/",
   "bedrock/",
   "openrouter/",
+  "deepseek/",
+  "qwen/",
+  "mistralai/",
+  "mistral/",
 ];
 
 const TOKENS_PER_MILLION = 1_000_000;
