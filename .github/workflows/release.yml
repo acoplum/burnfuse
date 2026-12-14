@@ -1,0 +1,388 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Run verification, changelog check, and npm pack smoke test without publishing"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify, Test & Pack
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Hygiene & optional org blocklist check
+        env:
+          QUARANTINE_REGEX: ${{ secrets.ACOPLUM_QUARANTINE_REGEX }}
+        run: |
+          python3 - <<'PY'
+          import re
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          KEY_RE = re.compile(r"-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY( BLOCK)?-----")
+          EMAIL_RE = re.compile(
+              r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})\b"
+          )
+          ALLOWED_EMAIL_DOMAINS = {
+              "acoplum.com",
+              "example.com",
+              "example.org",
+              "example.net",
+              "users.noreply.github.com",
+          }
+          ALLOWED_EMAILS = {
+              "git@github.com",
+          }
+
+          tracked = [
+              p
+              for p in subprocess.check_output(["git", "ls-files", "-z"]).decode("utf-8").split("\0")
+              if p
+          ]
+
+          failures: list[str] = []
+          for rel in tracked:
+              if rel == "package-lock.json" or rel.startswith(("test/", "tests/")):
+                  continue
+              raw = Path(rel).read_bytes()
+              if b"\x00" in raw:
+                  continue
+              text = raw.decode("utf-8", errors="ignore")
+              for lineno, line in enumerate(text.splitlines(), 1):
+                  if KEY_RE.search(line):
+                      failures.append(f"{rel}:{lineno}: private key header detected")
+                  for match in EMAIL_RE.finditer(line):
+                      addr = match.group(0).lower()
+                      domain = match.group(1).lower()
+                      if addr not in ALLOWED_EMAILS and domain not in ALLOWED_EMAIL_DOMAINS:
+                          failures.append(
+                              f"{rel}:{lineno}: unexpected non-placeholder email domain '{domain}'"
+                          )
+
+          if failures:
+              print("Public hygiene check failed:", file=sys.stderr)
+              for item in failures:
+                  print(f"  - {item}", file=sys.stderr)
+              sys.exit(1)
+
+          print("Public hygiene check passed (0 private keys, 0 unexpected emails outside tests).")
+          PY
+
+          if [ -n "${QUARANTINE_REGEX:-}" ]; then
+            python3 - <<'PY'
+          import os
+          import re
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          try:
+              pattern = re.compile(os.environ["QUARANTINE_REGEX"], re.IGNORECASE)
+          except re.error:
+              print("Optional org blocklist check failed: invalid regex in secret.", file=sys.stderr)
+              sys.exit(2)
+
+          tracked = [
+              p
+              for p in subprocess.check_output(["git", "ls-files", "-z"]).decode("utf-8").split("\0")
+              if p
+          ]
+
+          hits: list[str] = []
+          for rel in tracked:
+              if rel == "package-lock.json":
+                  continue
+              raw = Path(rel).read_bytes()
+              if b"\x00" in raw:
+                  continue
+              text = raw.decode("utf-8", errors="ignore")
+              for lineno, line in enumerate(text.splitlines(), 1):
+                  if pattern.search(line):
+                      hits.append(f"{rel}:{lineno}")
+
+          if hits:
+              print("Optional org blocklist check failed: restricted pattern matched in:", file=sys.stderr)
+              for hit in hits:
+                  print(f"  - {hit}", file=sys.stderr)
+              sys.exit(1)
+
+          print("Optional org blocklist check passed (0 matches).")
+          PY
+          else
+            echo "Optional org blocklist secret not configured; skipping private pattern check."
+          fi
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build
+        run: npm run build
+
+      - name: Test
+        run: npm test
+
+      - name: Verify package.json version matches git tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          node --input-type=module - <<'NODE'
+          import fs from "node:fs";
+
+          const tag = process.env.RELEASE_TAG || "";
+          const tagVersion = tag.replace(/^v/, "");
+          const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+          if (pkg.version !== tagVersion) {
+            console.error(
+              `Version mismatch: git tag '${tag}' (${tagVersion}) != package.json '${pkg.version}'.`
+            );
+            process.exit(1);
+          }
+          console.log(`Version verified: ${tag} == package.json ${pkg.version}`);
+          NODE
+
+      - name: Verify CHANGELOG.md entry exists
+        env:
+          RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
+        run: |
+          node --input-type=module - <<'NODE'
+          import fs from "node:fs";
+
+          const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+          const version = (process.env.RELEASE_TAG || `v${pkg.version}`).replace(/^v/, "");
+          const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          const lines = fs.readFileSync("CHANGELOG.md", "utf8").split(/\r?\n/);
+          const headingRe = new RegExp(`^## \\[${escaped}\\](?:\\s|$)`);
+          const startIdx = lines.findIndex((line) => headingRe.test(line));
+          if (startIdx === -1) {
+            console.error(`Missing CHANGELOG.md section for version ${version}.`);
+            process.exit(1);
+          }
+          let endIdx = lines.length;
+          for (let i = startIdx + 1; i < lines.length; i += 1) {
+            if (/^## \[/.test(lines[i]) || /^\[[^\]]+\]:\s+https?:\/\//.test(lines[i])) {
+              endIdx = i;
+              break;
+            }
+          }
+          const body = lines.slice(startIdx + 1, endIdx).join("\n").trim();
+          if (!body) {
+            console.error(`CHANGELOG.md section for version ${version} is empty.`);
+            process.exit(1);
+          }
+          console.log(`Verified CHANGELOG.md section for ${version} (${body.split("\n").length} lines).`);
+          NODE
+
+      - name: npm pack dry-run smoke test
+        run: |
+          npm pack --dry-run
+          node --input-type=module - <<'NODE'
+          import { execFileSync } from "node:child_process";
+
+          const raw = execFileSync("npm", ["pack", "--dry-run", "--json"], { encoding: "utf8" });
+          const jsonStart = raw.lastIndexOf("\n[");
+          const jsonPayload = jsonStart !== -1 ? raw.slice(jsonStart + 1) : raw;
+          const [packInfo] = JSON.parse(jsonPayload);
+          const packedPaths = new Set((packInfo.files || []).map((f) => f.path));
+          const required = [
+            "package.json",
+            "dist/cli.js",
+            "dist/index.js",
+            "dist/index.d.ts",
+            "data/pricing.json",
+            "skills/burnfuse/SKILL.md",
+            "LICENSE",
+            "README.md",
+          ];
+          const missing = required.filter((file) => !packedPaths.has(file));
+          if (missing.length > 0) {
+            console.error(`Missing required files in npm pack dry-run: ${missing.join(", ")}`);
+            process.exit(1);
+          }
+          console.log(`npm pack dry-run OK: ${packedPaths.size} files verified.`);
+          NODE
+          node dist/cli.js --version
+
+  publish:
+    name: Create GitHub Release & Optional npm Publish
+    needs: verify
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies & build package
+        run: npm ci && npm run build
+
+      - name: Pack release tarball & SHA256SUMS
+        id: pack
+        run: |
+          TARBALL="$(npm pack --silent | tail -n 1)"
+          if [ -z "${TARBALL}" ] || [[ "${TARBALL}" != *.tgz ]] || [ ! -f "${TARBALL}" ]; then
+            echo "Failed to create release tarball (got '${TARBALL}')." >&2
+            exit 1
+          fi
+          sha256sum "${TARBALL}" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          echo "tarball=${TARBALL}" >> "${GITHUB_OUTPUT}"
+
+      - name: Extract release notes from CHANGELOG.md
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          TARBALL: ${{ steps.pack.outputs.tarball }}
+        run: |
+          node --input-type=module - <<'NODE'
+          import fs from "node:fs";
+
+          const tag = process.env.RELEASE_TAG || "";
+          const tarball = process.env.TARBALL || "";
+          const version = tag.replace(/^v/, "");
+          const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          const lines = fs.readFileSync("CHANGELOG.md", "utf8").split(/\r?\n/);
+          const headingRe = new RegExp(`^## \\[${escaped}\\](?:\\s|$)`);
+          const startIdx = lines.findIndex((line) => headingRe.test(line));
+          if (startIdx === -1) {
+            console.error(`Missing CHANGELOG.md section for version ${version} (${tag}).`);
+            process.exit(1);
+          }
+          let endIdx = lines.length;
+          for (let i = startIdx + 1; i < lines.length; i += 1) {
+            if (/^## \[/.test(lines[i]) || /^\[[^\]]+\]:\s+https?:\/\//.test(lines[i])) {
+              endIdx = i;
+              break;
+            }
+          }
+          const body = lines.slice(startIdx + 1, endIdx).join("\n").trim();
+          if (!body) {
+            console.error(`CHANGELOG.md section for version ${version} is empty.`);
+            process.exit(1);
+          }
+          const quickInstall = [
+            "## Quick Install (Zero Setup)",
+            "",
+            "Requires **Node.js 20+**.",
+            "",
+            "```bash",
+            "# Run directly from GitHub (pinned to this release tag)",
+            `npx github:acoplum/burnfuse#${tag} --cap 2.00 --redact-env`,
+            `npx github:acoplum/burnfuse#${tag} wrap --cap 2.00 --redact-env -- claude`,
+            "",
+            "# Instant zero-build run from pre-built GitHub Release tarball",
+            `npx https://github.com/acoplum/burnfuse/releases/download/${tag}/${tarball} --cap 2.00 --redact-env`,
+            "",
+            "# Or install globally from the pre-built tarball",
+            `npm i -g https://github.com/acoplum/burnfuse/releases/download/${tag}/${tarball}`,
+            "```",
+            "",
+            "Verify tarball integrity with the attached `SHA256SUMS.txt`.",
+          ].join("\n");
+          fs.writeFileSync("release-notes.md", `${body}\n\n${quickInstall}\n`, "utf8");
+          console.log(`Extracted ${body.split("\n").length} changelog lines + Quick Install block for ${tag}.`);
+          NODE
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARBALL: ${{ steps.pack.outputs.tarball }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            "${TARBALL}" \
+            SHA256SUMS.txt \
+            --title "BurnFuse ${GITHUB_REF_NAME}" \
+            --notes-file release-notes.md \
+            --verify-tag
+
+      # Optional npmjs.org publishing (disabled by default — zero NPM_TOKEN required).
+      # Runs ONLY when repo/environment variable `PUBLISH_TO_NPM=true` (tokenless OIDC
+      # Trusted Publishing) OR secret `NPM_TOKEN` (initial npm package bootstrap) is set.
+      # Once claimed on npmjs.org, attach a Trusted Publisher under Package Settings ->
+      # Trusted Publisher (GitHub Actions, owner: acoplum, repo: burnfuse, workflow:
+      # release.yml, environment: npm), remove `NPM_TOKEN`, and set `PUBLISH_TO_NPM=true`.
+      - name: Publish to npmjs.org (optional)
+        env:
+          PUBLISH_TO_NPM: ${{ vars.PUBLISH_TO_NPM }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          TARBALL: ${{ steps.pack.outputs.tarball }}
+        run: |
+          if [ "${PUBLISH_TO_NPM:-}" != "true" ] && [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            echo "Skipping npmjs.org publish (not configured); GitHub Release tarball published."
+            exit 0
+          fi
+
+          rm -f "${TARBALL}" SHA256SUMS.txt release-notes.md
+
+          CURRENT_NPM="$(npm --version)"
+          echo "Bundled npm version: ${CURRENT_NPM}"
+          if ! node --input-type=module -e '
+            const [maj, min, pat] = process.argv[1].split(".").map((n) => Number.parseInt(n, 10));
+            const ok = maj > 11 || (maj === 11 && (min > 5 || (min === 5 && pat >= 1)));
+            process.exit(ok ? 0 : 1);
+          ' "$CURRENT_NPM"; then
+            echo "Upgrading npm to >= 11.5.1 for OIDC Trusted Publishing..."
+            npm install -g npm@latest
+          fi
+          ACTIVE_NPM="$(npm --version)"
+          echo "Active npm version: ${ACTIVE_NPM}"
+          node --input-type=module -e '
+            const [maj, min, pat] = process.argv[1].split(".").map((n) => Number.parseInt(n, 10));
+            const ok = maj > 11 || (maj === 11 && (min > 5 || (min === 5 && pat >= 1)));
+            if (!ok) {
+              console.error(`npm ${process.argv[1]} does not satisfy >= 11.5.1 required for OIDC Trusted Publishing.`);
+              process.exit(1);
+            }
+          ' "$ACTIVE_NPM"
+
+          if [ -n "${NODE_AUTH_TOKEN:-}" ]; then
+            echo "Publishing to npmjs.org using granular NPM_TOKEN (initial bootstrap mode)."
+            TEMP_NPMRC="$(mktemp)"
+            trap 'rm -f "${TEMP_NPMRC}"' EXIT
+            printf '//registry.npmjs.org/:_authToken=%s\nregistry=https://registry.npmjs.org/\n' "${NODE_AUTH_TOKEN}" > "${TEMP_NPMRC}"
+            NPM_CONFIG_USERCONFIG="${TEMP_NPMRC}" npm publish --provenance --access public
+          else
+            echo "PUBLISH_TO_NPM=true with no NPM_TOKEN; publishing via npm OIDC Trusted Publishing."
+            unset NODE_AUTH_TOKEN
+            if [ -n "${NPM_CONFIG_USERCONFIG:-}" ] && [ -f "${NPM_CONFIG_USERCONFIG}" ]; then
+              sed -i '/_authToken=/d' "${NPM_CONFIG_USERCONFIG}"
+            fi
+            npm publish --provenance --access public --registry https://registry.npmjs.org
+          fi

@@ -1,0 +1,155 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  hygiene:
+    name: Hygiene & Optional Org Blocklist
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Hygiene & optional org blocklist check
+        env:
+          QUARANTINE_REGEX: ${{ secrets.ACOPLUM_QUARANTINE_REGEX }}
+        run: |
+          python3 - <<'PY'
+          import re
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          KEY_RE = re.compile(r"-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY( BLOCK)?-----")
+          EMAIL_RE = re.compile(
+              r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})\b"
+          )
+          ALLOWED_EMAIL_DOMAINS = {
+              "acoplum.com",
+              "example.com",
+              "example.org",
+              "example.net",
+              "users.noreply.github.com",
+          }
+          ALLOWED_EMAILS = {
+              "git@github.com",
+          }
+
+          tracked = [
+              p
+              for p in subprocess.check_output(["git", "ls-files", "-z"]).decode("utf-8").split("\0")
+              if p
+          ]
+
+          failures: list[str] = []
+          for rel in tracked:
+              if rel == "package-lock.json" or rel.startswith(("test/", "tests/")):
+                  continue
+              raw = Path(rel).read_bytes()
+              if b"\x00" in raw:
+                  continue
+              text = raw.decode("utf-8", errors="ignore")
+              for lineno, line in enumerate(text.splitlines(), 1):
+                  if KEY_RE.search(line):
+                      failures.append(f"{rel}:{lineno}: private key header detected")
+                  for match in EMAIL_RE.finditer(line):
+                      addr = match.group(0).lower()
+                      domain = match.group(1).lower()
+                      if addr not in ALLOWED_EMAILS and domain not in ALLOWED_EMAIL_DOMAINS:
+                          failures.append(
+                              f"{rel}:{lineno}: unexpected non-placeholder email domain '{domain}'"
+                          )
+
+          if failures:
+              print("Public hygiene check failed:", file=sys.stderr)
+              for item in failures:
+                  print(f"  - {item}", file=sys.stderr)
+              sys.exit(1)
+
+          print("Public hygiene check passed (0 private keys, 0 unexpected emails outside tests).")
+          PY
+
+          if [ -n "${QUARANTINE_REGEX:-}" ]; then
+            python3 - <<'PY'
+          import os
+          import re
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          try:
+              pattern = re.compile(os.environ["QUARANTINE_REGEX"], re.IGNORECASE)
+          except re.error:
+              print("Optional org blocklist check failed: invalid regex in secret.", file=sys.stderr)
+              sys.exit(2)
+
+          tracked = [
+              p
+              for p in subprocess.check_output(["git", "ls-files", "-z"]).decode("utf-8").split("\0")
+              if p
+          ]
+
+          hits: list[str] = []
+          for rel in tracked:
+              if rel == "package-lock.json":
+                  continue
+              raw = Path(rel).read_bytes()
+              if b"\x00" in raw:
+                  continue
+              text = raw.decode("utf-8", errors="ignore")
+              for lineno, line in enumerate(text.splitlines(), 1):
+                  if pattern.search(line):
+                      hits.append(f"{rel}:{lineno}")
+
+          if hits:
+              print("Optional org blocklist check failed: restricted pattern matched in:", file=sys.stderr)
+              for hit in hits:
+                  print(f"  - {hit}", file=sys.stderr)
+              sys.exit(1)
+
+          print("Optional org blocklist check passed (0 matches).")
+          PY
+          else
+            echo "Optional org blocklist secret not configured; skipping private pattern check."
+          fi
+
+  test:
+    name: Build & Test (Node ${{ matrix.node-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [20, 22]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ matrix.node-version }}
+        if: hashFiles('package.json') != ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+
+      - name: Install dependencies
+        if: hashFiles('package.json') != ''
+        run: npm ci
+
+      - name: Typecheck
+        if: hashFiles('package.json') != ''
+        run: npm run typecheck
+
+      - name: Build
+        if: hashFiles('package.json') != ''
+        run: npm run build
+
+      - name: Test
+        if: hashFiles('package.json') != ''
+        run: npm test

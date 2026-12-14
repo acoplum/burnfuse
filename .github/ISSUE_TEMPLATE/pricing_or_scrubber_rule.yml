@@ -1,0 +1,47 @@
+name: Pricing Update or Scrubber Rule Proposal
+description: Propose a model pricing addition/update in data/pricing.json or a new egress scrubber pattern
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this template to request a model pricing entry (`data/pricing.json`) or a new secret/PII detection pattern (`src/scrubber.ts`). Never include real secrets or real personal data.
+
+  - type: dropdown
+    id: category
+    attributes:
+      label: Proposal category
+      options:
+        - Pricing table update (data/pricing.json)
+        - Secret scrubber pattern (src/scrubber.ts)
+        - PII validator / false-positive fix (src/scrubber.ts)
+    validations:
+      required: true
+
+  - type: textarea
+    id: details
+    attributes:
+      label: Proposed addition or change
+      description: |
+        - For **pricing**: list model ID(s), provider, and USD per 1M tokens (`input`, `output`, `cache_read`, `cache_write`).
+        - For **scrubber rules**: describe the token format/prefix, expected length/charset, and whether structural validation (checksum/prefix) applies.
+    validations:
+      required: true
+
+  - type: input
+    id: source
+    attributes:
+      label: Public source URL
+      description: Official pricing page URL or official token format documentation URL.
+      placeholder: https://...
+    validations:
+      required: true
+
+  - type: textarea
+    id: fixtures
+    attributes:
+      label: Synthetic test fixtures (for scrubber proposals)
+      description: Provide a synthetic fake token that MUST match and a realistic code/log snippet that MUST NOT match (zero false positives).
+      render: text
+    validations:
+      required: false

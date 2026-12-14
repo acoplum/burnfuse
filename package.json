@@ -1,0 +1,68 @@
+{
+  "name": "burnfuse",
+  "version": "0.1.0",
+  "description": "Local circuit-breaker proxy for coding agents that kills runaway spend loops before they hit your API bill and redacts .env secrets on egress.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "burnfuse": "./dist/cli.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "data/pricing.json",
+    "skills/burnfuse/SKILL.md",
+    "LICENSE",
+    "README.md"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/acoplum/burnfuse.git"
+  },
+  "homepage": "https://github.com/acoplum/burnfuse#readme",
+  "bugs": {
+    "url": "https://github.com/acoplum/burnfuse/issues"
+  },
+  "keywords": [
+    "llm",
+    "proxy",
+    "circuit-breaker",
+    "budget",
+    "coding-agents",
+    "anthropic",
+    "openai",
+    "gemini",
+    "sse",
+    "dlp",
+    "secret-redaction",
+    "opentelemetry",
+    "claude-code",
+    "codex"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "prepare": "npm run build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "yaml": "^2.7.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsup": "^8.3.5",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}
