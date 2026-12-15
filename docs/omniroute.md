@@ -126,6 +126,67 @@ npx github:acoplum/burnfuse verify .burnfuse/session.jsonl
 # ✓ 18 events verified (SHA-256 chain intact) · $1.42 spent · 2 redactions · 1 block
 ```
 
+## Recipe 1: Running Claude Code + Codex Simultaneously (`x-burnfuse-session`)
+
+When multiple agents or terminals share a single BurnFuse (`:4141`) → OmniRoute (`:20128`) proxy instance, pass a distinct `x-burnfuse-session` request header per agent so BurnFuse isolates loop-breaker history and tags each receipt event with its session ID:
+
+```bash
+# Shared BurnFuse proxy in front of OmniRoute
+npx github:acoplum/burnfuse --port 4141 --cap 10.00 --redact-env --upstream http://127.0.0.1:20128/v1
+```
+
+In separate agent shells or custom SDK clients, set `x-burnfuse-session` per workload:
+
+```bash
+# Terminal A (Claude Code / Anthropic-compatible client)
+ANTHROPIC_BASE_URL=http://127.0.0.1:4141/anthropic \
+ANTHROPIC_CUSTOM_HEADERS="x-burnfuse-session: claude-feature-auth" \
+claude
+
+# Terminal B (OpenAI-compatible client / script)
+curl -s http://127.0.0.1:4141/openai/v1/chat/completions \
+  -H "content-type: application/json" \
+  -H "x-burnfuse-session: codex-tests" \
+  -d '{"model":"gpt-4o-mini","messages":[{"role":"user","content":"ping"}]}'
+```
+
+**Caveats:**
+- `budgets.session_usd` applies to the shared BurnFuse process; if you want completely independent USD caps per agent, launch two `burnfuse wrap` commands instead (each binds its own ephemeral port).
+- Not all CLI wrappers forward `ANTHROPIC_CUSTOM_HEADERS` or custom HTTP headers; verify your client sends `x-burnfuse-session` if you rely on per-session receipt filtering.
+
+## Recipe 2: Exporting OTel GenAI Spans to a Local Collector (Docker Compose)
+
+To inspect latency, model routing, token counts, and BurnFuse safety actions (`burnfuse.action`, `burnfuse.redacted_kinds`) alongside OmniRoute, start a local OTLP/HTTP collector such as Jaeger (`v2`) or Arize Phoenix with Docker Compose:
+
+```yaml
+# docker-compose.otel.yml
+services:
+  jaeger:
+    image: jaegertracing/jaeger:2.5.0
+    ports:
+      - "127.0.0.1:16686:16686" # Jaeger UI
+      - "127.0.0.1:4318:4318"   # OTLP/HTTP receiver
+```
+
+Start the collector and pass `--otel-endpoint http://127.0.0.1:4318/v1/traces` to BurnFuse:
+
+```bash
+docker compose -f docker-compose.otel.yml up -d
+
+npx github:acoplum/burnfuse wrap \
+  --upstream http://127.0.0.1:20128/v1 \
+  --cap 5.00 \
+  --otel-endpoint http://127.0.0.1:4318/v1/traces \
+  -- claude
+```
+
+Open `http://127.0.0.1:16686` (Jaeger UI) to view exported `gen_ai.*` spans.
+
+**Caveats:**
+- OTel export is **off by default** and only active when `--otel-endpoint` (or `receipt.otel_endpoint` in `.burnfuse.yaml`) is non-empty.
+- Exports time out asynchronously after 2 seconds so collector downtime never blocks agent requests.
+- Prompts, model responses, and raw secret/PII values are never included in OTel span payloads.
+
 ## Notes & Troubleshooting
 
 - **Pricing accuracy on routed models:** BurnFuse computes cost from the model name reported in the request/response using `data/pricing.json` (falling back to conservative default rates for unrecognized model aliases). If OmniRoute exposes custom aliases or third-party models, pass a custom table with `--pricing ./my-pricing.json` or open a PR to update `data/pricing.json`.
