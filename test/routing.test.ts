@@ -130,4 +130,52 @@ describe("routing & upstream URL joining", () => {
       expect(omniResponses.route.upstreamUrl).toBe("http://127.0.0.1:20128/v1/responses");
     }
   });
+
+  it("routes Azure OpenAI deployment paths and AWS Bedrock InvokeModel/Converse paths", () => {
+    const azureUpstream: UpstreamConfig = {
+      ...AUTO_UPSTREAM,
+      mode: "custom",
+      url: "https://my-resource.openai.azure.com",
+    };
+    const azureRoute = resolveRoute(
+      "/openai/deployments/gpt-4o-mini/chat/completions?api-version=2024-10-21",
+      azureUpstream,
+    );
+    expect(azureRoute.ok).toBe(true);
+    if (azureRoute.ok) {
+      expect(azureRoute.route.provider).toBe("azure");
+      expect(azureRoute.route.wireFormat).toBe("openai");
+      expect(azureRoute.route.upstreamUrl).toBe(
+        "https://my-resource.openai.azure.com/openai/deployments/gpt-4o-mini/chat/completions?api-version=2024-10-21",
+      );
+    }
+
+    const bedrockUpstream: UpstreamConfig = {
+      ...AUTO_UPSTREAM,
+      mode: "custom",
+      url: "https://bedrock-runtime.us-east-1.amazonaws.com",
+    };
+    const converseRoute = resolveRoute(
+      "/model/anthropic.claude-3-5-sonnet-20241022-v2:0/converse",
+      bedrockUpstream,
+    );
+    expect(converseRoute.ok).toBe(true);
+    if (converseRoute.ok) {
+      expect(converseRoute.route.provider).toBe("bedrock");
+      expect(converseRoute.route.wireFormat).toBe("bedrock");
+      expect(converseRoute.route.upstreamUrl).toBe(
+        "https://bedrock-runtime.us-east-1.amazonaws.com/model/anthropic.claude-3-5-sonnet-20241022-v2:0/converse",
+      );
+    }
+
+    const invokeViaPrefix = resolveRoute(
+      "/upstream/model/us.anthropic.claude-sonnet-4-20250514-v1:0/invoke",
+      bedrockUpstream,
+    );
+    expect(invokeViaPrefix.ok).toBe(true);
+    if (invokeViaPrefix.ok) {
+      expect(invokeViaPrefix.route.provider).toBe("bedrock");
+      expect(invokeViaPrefix.route.wireFormat).toBe("bedrock");
+    }
+  });
 });

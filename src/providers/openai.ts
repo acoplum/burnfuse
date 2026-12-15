@@ -18,6 +18,18 @@ function isChatCompletionsPath(upstreamPath: string): boolean {
   return upstreamPath.endsWith("/chat/completions");
 }
 
+function extractAzureDeploymentFromPath(upstreamPath: string): string | null {
+  const match = upstreamPath.match(/\/openai\/deployments\/([^/]+)\//);
+  if (!match?.[1]) {
+    return null;
+  }
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return match[1];
+  }
+}
+
 export function parseOpenAiRequest(
   method: string,
   upstreamPath: string,
@@ -26,9 +38,11 @@ export function parseOpenAiRequest(
 ): ParsedRequestInfo {
   const isBillable = method.toUpperCase() === "POST";
 
+  const pathDeployment = extractAzureDeploymentFromPath(upstreamPath);
+
   if (body.length === 0) {
     return {
-      model: null,
+      model: pathDeployment,
       stream: false,
       estimatedInputTokens: 0,
       estimatedOutputTokens: isBillable ? defaultOutputTokens : 0,
@@ -37,7 +51,7 @@ export function parseOpenAiRequest(
     };
   }
 
-  let model: string | null = null;
+  let model: string | null = pathDeployment;
   let stream = false;
   let estimatedOutputTokens = isBillable ? defaultOutputTokens : 0;
   let outboundBody = body;
