@@ -1,6 +1,6 @@
-export type ProviderId = "anthropic" | "openai" | "gemini" | "upstream";
+export type ProviderId = "anthropic" | "openai" | "gemini" | "bedrock" | "azure" | "upstream";
 
-export type WireFormat = "anthropic" | "openai" | "gemini";
+export type WireFormat = "anthropic" | "openai" | "gemini" | "bedrock";
 
 export interface TokenUsage {
   /** Non-cached input tokens billed at standard input rate. */
