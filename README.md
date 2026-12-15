@@ -65,6 +65,12 @@ npx github:acoplum/burnfuse wrap --cap 2.00 --redact-env -- codex
 
 # Wrap any script or agent command
 npx github:acoplum/burnfuse wrap --cap 1.00 -- node ./my-agent.js
+
+# Wrap with tool-specific env presets (cursor, opencode, aider, cline)
+npx github:acoplum/burnfuse wrap --preset aider --cap 2.00 -- aider
+npx github:acoplum/burnfuse wrap --preset cursor --cap 2.00 -- cursor
+npx github:acoplum/burnfuse wrap --preset opencode --cap 2.00 -- opencode
+npx github:acoplum/burnfuse wrap --preset cline --cap 2.00 -- cline
 ```
 
 `burnfuse wrap` injects only into the child environment (without mutating your shell):

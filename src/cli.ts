@@ -17,7 +17,7 @@ import {
   type TuiInputStream,
   type TuiOutputStream,
 } from "./tui.js";
-import { executeWrap, splitWrapArgs, WRAP_HELP_TEXT } from "./wrap.js";
+import { executeWrap, extractWrapPreset, splitWrapArgs, WRAP_HELP_TEXT } from "./wrap.js";
 
 const HELP_TEXT = `BurnFuse v${BURNFUSE_VERSION} — Local spend circuit-breaker & egress scrubber proxy for coding agents
 
@@ -307,9 +307,21 @@ export async function runWrapCommand(args: string[], io: CliIo = {}): Promise<nu
 
   const { burnfuseArgs, commandArgs } = splitWrapArgs(args);
 
+  let preset;
+  let remainingArgs = burnfuseArgs;
+  try {
+    const extracted = extractWrapPreset(burnfuseArgs);
+    preset = extracted.preset;
+    remainingArgs = extracted.remainingArgs;
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    stderr(`Error: ${message}\nRun 'burnfuse wrap --help' for usage.\n`);
+    return 2;
+  }
+
   let cli;
   try {
-    cli = parseCliArgs(burnfuseArgs);
+    cli = parseCliArgs(remainingArgs);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     stderr(`Error: ${message}\nRun 'burnfuse wrap --help' for usage.\n`);
@@ -335,6 +347,7 @@ export async function runWrapCommand(args: string[], io: CliIo = {}): Promise<nu
   return executeWrap({
     overrides: cli.overrides,
     explicitPort: cli.overrides.port !== undefined,
+    preset,
     command: commandArgs[0]!,
     commandArgs: commandArgs.slice(1),
     io,
