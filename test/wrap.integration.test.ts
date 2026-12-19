@@ -7,7 +7,13 @@ import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { runCli } from "../src/cli.js";
 import { verifyReceiptFile } from "../src/receipt.js";
-import { buildWrappedEnv, formatWrapSummary, splitWrapArgs } from "../src/wrap.js";
+import {
+  buildWrappedEnv,
+  extractWrapPreset,
+  formatWrapSummary,
+  resolveWrapPreset,
+  splitWrapArgs,
+} from "../src/wrap.js";
 
 interface RecordedUpstreamReq {
   method: string;
@@ -148,6 +154,44 @@ describe("burnfuse wrap — unit & end-to-end integration", () => {
     expect(wrapped["EXISTING_VAR"]).toBe("keep");
     expect(baseEnv["ANTHROPIC_BASE_URL"]).toBeUndefined();
     expect(baseEnv["BURNFUSE_PROXY_URL"]).toBeUndefined();
+  });
+
+  it("injects preset-specific environment variables for cursor, opencode, aider, and cline without mutating base env", () => {
+    const baseEnv: NodeJS.ProcessEnv = { PATH: "/usr/bin" };
+    const url = "http://127.0.0.1:51234";
+
+    const aiderEnv = buildWrappedEnv(baseEnv, url, "aider");
+    expect(aiderEnv["OPENAI_API_BASE"]).toBe(`${url}/openai/v1`);
+    expect(aiderEnv["ANTHROPIC_API_BASE"]).toBe(`${url}/anthropic`);
+    expect(aiderEnv["GEMINI_API_BASE"]).toBe(`${url}/gemini`);
+
+    const cursorEnv = buildWrappedEnv(baseEnv, url, "cursor");
+    expect(cursorEnv["CURSOR_OPENAI_BASE_URL"]).toBe(`${url}/openai/v1`);
+    expect(cursorEnv["CURSOR_ANTHROPIC_BASE_URL"]).toBe(`${url}/anthropic`);
+
+    const opencodeEnv = buildWrappedEnv(baseEnv, url, "opencode");
+    expect(opencodeEnv["OPENAI_API_BASE"]).toBe(`${url}/openai/v1`);
+    expect(opencodeEnv["OPENCODE_OPENAI_BASE_URL"]).toBe(`${url}/openai/v1`);
+    expect(opencodeEnv["OPENCODE_ANTHROPIC_BASE_URL"]).toBe(`${url}/anthropic`);
+
+    const clineEnv = buildWrappedEnv(baseEnv, url, "cline");
+    expect(clineEnv["OPENAI_API_BASE"]).toBe(`${url}/openai/v1`);
+    expect(clineEnv["CLINE_OPENAI_BASE_URL"]).toBe(`${url}/openai/v1`);
+    expect(clineEnv["CLINE_ANTHROPIC_BASE_URL"]).toBe(`${url}/anthropic`);
+
+    expect(baseEnv["OPENAI_API_BASE"]).toBeUndefined();
+
+    expect(resolveWrapPreset("cursor-cli")).toBe("cursor");
+    expect(() => resolveWrapPreset("unknown-agent")).toThrow(/Unknown wrap preset/i);
+
+    expect(extractWrapPreset(["--cap", "2", "--preset", "aider"])).toEqual({
+      preset: "aider",
+      remainingArgs: ["--cap", "2"],
+    });
+    expect(extractWrapPreset(["--preset=opencode", "--redact-env"])).toEqual({
+      preset: "opencode",
+      remainingArgs: ["--redact-env"],
+    });
   });
 
   it("wraps a real child process with ephemeral port, env injection, scrubber/budget enforcement, receipt flush, and exact exit code", async () => {
