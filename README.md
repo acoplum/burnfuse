@@ -120,7 +120,7 @@ BurnFuse complements multi-provider routers such as [OmniRoute](https://github.c
 npx github:acoplum/burnfuse wrap --upstream http://127.0.0.1:20128/v1 --cap 5.00 --redact-env -- claude
 ```
 
-See the step-by-step guide in [docs/omniroute.md](docs/omniroute.md).
+See the step-by-step guide (including multi-agent `x-burnfuse-session` isolation and local OTel collector Docker Compose recipes) in [docs/omniroute.md](docs/omniroute.md).
 
 ### 5. Opt-In OpenTelemetry GenAI (`v1.26+`) Export
 
