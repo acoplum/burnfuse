@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-19
+
+### Added
+
+- **Expanded egress secret detectors & zero-FP fixtures (#6, thanks @iannini25):** Added detectors and zero-false-positive fixture tests for DigitalOcean (`do[opr]_v1_*`), Linear (`lin_api_*`), Cloudflare API tokens, Vercel tokens, Twilio Auth Tokens, broader SendGrid keys, and granular npm tokens (`npm_*` with `_`/`-`).
+- **DeepSeek, Qwen, and Mistral pricing + OpenRouter prefix normalization (#7, thanks @iannini25):** Added public list pricing entries in `data/pricing.json` for `deepseek-chat`, `deepseek-reasoner`, `qwen3-coder`, `qwen-2.5-coder-32b`, `codestral-latest`, and `mistral-large-latest`, plus OpenRouter `vendor/model` prefix normalization in `PricingCatalog`.
+- **Agent presets for `burnfuse wrap --preset <name>` (#8, thanks @iannini25):** Added `--preset` support in `burnfuse wrap` for `cursor`, `opencode`, `aider`, and `cline` with tailored environment variable injection and CLI validation.
+- **Expanded OmniRoute multi-session & OTel collector guide (#10, thanks @iannini25):** Expanded [docs/omniroute.md](docs/omniroute.md) with multi-session header tagging (`x-burnfuse-session`), fallback routing patterns, and OpenTelemetry Collector export recipes.
+
 ## [0.1.0]
 
 ### Added
@@ -25,5 +34,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **GitHub-native distribution (`npx github:acoplum/burnfuse` & pre-built Release tarball):** `package.json` `prepare` build hook for direct `npx github:acoplum/burnfuse` execution plus pre-built GitHub Release tarballs (`burnfuse-0.1.0.tgz`) with `SHA256SUMS.txt` checksums for instant zero-build startup (`npx https://github.com/acoplum/burnfuse/releases/download/v0.1.0/burnfuse-0.1.0.tgz` or `npm i -g ...`).
 - **Apache-2.0 + DCO repository governance:** `LICENSE`, `CONTRIBUTING.md`, `SECURITY.md`, GitHub issue templates, and CI matrix across Node 20 and Node 22.
 
-[Unreleased]: https://github.com/acoplum/burnfuse/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/acoplum/burnfuse/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/acoplum/burnfuse/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/acoplum/burnfuse/releases/tag/v0.1.0

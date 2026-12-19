@@ -33,7 +33,7 @@ import {
   StreamingPlaceholderRestorer,
 } from "./scrubber.js";
 
-export const BURNFUSE_VERSION = "0.1.0";
+export const BURNFUSE_VERSION = "0.2.0";
 
 const MAX_REQUEST_BODY_BYTES = 50 * 1024 * 1024; // 50 MiB
 
