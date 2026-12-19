@@ -511,7 +511,7 @@ export const SECRET_PATTERNS: readonly PatternSpec[] = [
   {
     kind: "secret:sendgrid_api_key",
     category: "secret",
-    regex: /\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}\b/g,
+    regex: /\bSG\.[A-Za-z0-9_-]{16,32}\.[A-Za-z0-9_-]{32,64}\b/g,
   },
   {
     kind: "secret:twilio_api_key",
@@ -519,9 +519,39 @@ export const SECRET_PATTERNS: readonly PatternSpec[] = [
     regex: /\bSK[0-9a-f]{32}\b/g,
   },
   {
+    kind: "secret:twilio_auth_token",
+    category: "secret",
+    regex: /(?:twilio_auth_token|twilioAuthToken)\b["']?\s*[:=]\s*["']?([0-9a-f]{32})(?![0-9a-f])/gi,
+    groupIndex: 1,
+  },
+  {
     kind: "secret:npm_token",
     category: "secret",
-    regex: /\bnpm_[A-Za-z0-9]{24,}\b/g,
+    regex: /\bnpm_[A-Za-z0-9_-]{24,}\b/g,
+  },
+  {
+    kind: "secret:digitalocean_token",
+    category: "secret",
+    regex: /\bdo[opr]_v1_[0-9a-f]{64}\b/g,
+  },
+  {
+    kind: "secret:linear_api_key",
+    category: "secret",
+    regex: /\blin_api_[A-Za-z0-9]{32,64}\b/g,
+  },
+  {
+    kind: "secret:cloudflare_api_token",
+    category: "secret",
+    regex:
+      /(?:cloudflare_api_token|cloudflareApiToken|cf_api_token|cfApiToken)\b["']?\s*[:=]\s*["']?([A-Za-z0-9_-]{40})(?![A-Za-z0-9_-])/gi,
+    groupIndex: 1,
+  },
+  {
+    kind: "secret:vercel_token",
+    category: "secret",
+    regex:
+      /(?:vercel_token|vercelToken|vercel_api_token|vercelApiToken)\b["']?\s*[:=]\s*["']?([A-Za-z0-9_-]{24,64})(?![A-Za-z0-9_-])/gi,
+    groupIndex: 1,
   },
   {
     kind: "secret:pypi_token",
