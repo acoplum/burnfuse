@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **DeepSeek, Qwen, and Mistral pricing + OpenRouter prefix normalization (#7, thanks @iannini25):** Added public list pricing entries in `data/pricing.json` for `deepseek-chat`, `deepseek-reasoner`, `qwen3-coder`, `qwen-2.5-coder-32b`, `codestral-latest`, and `mistral-large-latest`, plus OpenRouter `vendor/model` prefix normalization in `PricingCatalog`.
 - **Agent presets for `burnfuse wrap --preset <name>` (#8, thanks @iannini25):** Added `--preset` support in `burnfuse wrap` for `cursor`, `opencode`, `aider`, and `cline` with tailored environment variable injection and CLI validation.
 - **Expanded OmniRoute multi-session & OTel collector guide (#10, thanks @iannini25):** Expanded [docs/omniroute.md](docs/omniroute.md) with multi-session header tagging (`x-burnfuse-session`), fallback routing patterns, and OpenTelemetry Collector export recipes.
+- **SlopVet deterministic PR gate in CI (#11):** Added a read-only `SlopVet PR Gate` job (`acoplum/slopvet@v0`) to `.github/workflows/ci.yml` for pull requests.
 
 ## [0.1.0]
 
