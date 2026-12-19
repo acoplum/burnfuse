@@ -153,3 +153,23 @@ jobs:
       - name: Test
         if: hashFiles('package.json') != ''
         run: npm test
+
+  slopvet:
+    name: SlopVet PR Gate
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run SlopVet deterministic PR check
+        uses: acoplum/slopvet@v0
+        with:
+          lang: en
+          fail-above: 30
+          format: sarif
+          verify-receipt: false
