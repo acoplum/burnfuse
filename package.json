@@ -1,6 +1,6 @@
 {
   "name": "burnfuse",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Local circuit-breaker proxy for coding agents that kills runaway spend loops before they hit your API bill and redacts .env secrets on egress.",
   "type": "module",
   "license": "Apache-2.0",

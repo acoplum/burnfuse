@@ -1,7 +1,7 @@
 # BurnFuse
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
-[![Version: 0.1.0](https://img.shields.io/badge/Version-0.1.0-informational.svg)](package.json)
+[![Version: 0.2.0](https://img.shields.io/badge/Version-0.2.0-informational.svg)](package.json)
 [![Node.js: >=20](https://img.shields.io/badge/Node.js-%3E%3D20-green.svg)](#30-second-quickstart)
 
 **BurnFuse is a local circuit-breaker proxy for coding agents that kills runaway spend loops before they hit your API bill and redacts `.env` secrets on egress — in one `npx` command.**

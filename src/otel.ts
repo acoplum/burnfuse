@@ -125,7 +125,7 @@ export function mapGenAiSystem(provider?: ProviderId, wireFormat?: WireFormat): 
  */
 export function buildOtlpTracePayload(
   input: OtelSpanInput,
-  serviceVersion = "0.1.0",
+  serviceVersion = "0.2.0",
 ): OtlpExportTraceServiceRequest {
   const traceId = randomBytes(16).toString("hex");
   const spanId = randomBytes(8).toString("hex");
@@ -226,7 +226,7 @@ export class OtelExporter {
 
   constructor(endpoint: string, options: OtelExporterOptions = {}) {
     this.endpointUrl = resolveOtelTracesEndpoint(endpoint);
-    this.serviceVersion = options.serviceVersion ?? "0.1.0";
+    this.serviceVersion = options.serviceVersion ?? "0.2.0";
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.onError = options.onError;

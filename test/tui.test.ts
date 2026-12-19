@@ -145,7 +145,7 @@ describe("Compact Terminal TUI & Interactive Kill Switch ([k] / [r] / [q])", () 
   it("renders budget bar, counters, per-model breakdown, ARMED/KILLED badge, and key hints", () => {
     const armedFrame = stripAnsi(
       renderTuiFrame({
-        version: "0.1.0",
+        version: "0.2.0",
         boundUrl: "http://127.0.0.1:4141",
         sessionCapUsd: 5.0,
         sessionSpentUsd: 1.84,
@@ -184,7 +184,7 @@ describe("Compact Terminal TUI & Interactive Kill Switch ([k] / [r] / [q])", () 
       }),
     );
 
-    expect(armedFrame).toContain("BurnFuse v0.1.0");
+    expect(armedFrame).toContain("BurnFuse v0.2.0");
     expect(armedFrame).toContain("ARMED");
     expect(armedFrame).toContain("$1.84 / $5.00");
     expect(armedFrame).toContain("14 requests");
@@ -196,7 +196,7 @@ describe("Compact Terminal TUI & Interactive Kill Switch ([k] / [r] / [q])", () 
 
     const killedFrame = stripAnsi(
       renderTuiFrame({
-        version: "0.1.0",
+        version: "0.2.0",
         boundUrl: "http://127.0.0.1:4141",
         sessionCapUsd: 5.0,
         sessionSpentUsd: 1.84,
