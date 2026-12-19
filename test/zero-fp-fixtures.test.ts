@@ -166,6 +166,15 @@ const NUMERIC_EDGE_CASES_FIXTURE = JSON.stringify({
     "f47ac10b-58cc-4372-a567-0e02b2c3d479",
   ],
   ipAddresses: ["10.0.0.1", "172.16.254.1", "192.168.0.100", "::1", "fe80::1ff:fe23:4567:890a"],
+  nearMissTokens: [
+    "dop_v1_short_hex",
+    "lin_api_tooshort",
+    "npm_short",
+    "SG.short.token",
+    "CLOUDFLARE_API_TOKEN=short_placeholder",
+    "VERCEL_TOKEN=dev_only",
+    "TWILIO_AUTH_TOKEN=not_hex_0123456789abcdef01234567",
+  ],
 });
 
 describe("Zero False-Positive Real-Code Fixture Suite", () => {

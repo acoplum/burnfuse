@@ -18,6 +18,46 @@ describe("PricingCatalog", () => {
     expect(normalizeModelName("  Anthropic/Claude-Sonnet-4  ")).toBe("claude-sonnet-4");
     expect(normalizeModelName("models/gemini-2.5-flash")).toBe("gemini-2.5-flash");
     expect(normalizeModelName("openrouter/openai/gpt-4o-mini")).toBe("gpt-4o-mini");
+    expect(normalizeModelName("openrouter/deepseek/deepseek-chat")).toBe("deepseek-chat");
+    expect(normalizeModelName("openrouter/qwen/qwen3-coder")).toBe("qwen3-coder");
+    expect(normalizeModelName("openrouter/mistralai/codestral-latest")).toBe("codestral-latest");
+  });
+
+  it("resolves DeepSeek, Qwen, and Mistral models with OpenRouter prefixes and calculates cost", () => {
+    const ds = catalog.lookup("openrouter/deepseek/deepseek-chat");
+    expect(ds.isFallback).toBe(false);
+    expect(ds.matchedKey).toBe("deepseek-chat");
+    expect(ds.price.input).toBe(0.27);
+    expect(ds.price.output).toBe(1.1);
+
+    const dsReasoner = catalog.lookup("deepseek-reasoner");
+    expect(dsReasoner.isFallback).toBe(false);
+    expect(dsReasoner.matchedKey).toBe("deepseek-reasoner");
+
+    const qwen3 = catalog.lookup("qwen3-coder");
+    expect(qwen3.isFallback).toBe(false);
+    expect(qwen3.matchedKey).toBe("qwen3-coder");
+
+    const qwen25 = catalog.lookup("openrouter/qwen/qwen-2.5-coder-32b");
+    expect(qwen25.isFallback).toBe(false);
+    expect(qwen25.matchedKey).toBe("qwen-2.5-coder-32b");
+
+    const codestral = catalog.lookup("codestral-latest");
+    expect(codestral.isFallback).toBe(false);
+    expect(codestral.matchedKey).toBe("codestral-latest");
+
+    const mistralLarge = catalog.lookup("openrouter/mistralai/mistral-large-latest");
+    expect(mistralLarge.isFallback).toBe(false);
+    expect(mistralLarge.matchedKey).toBe("mistral-large-latest");
+
+    const cost = catalog.calculateCost("openrouter/mistralai/codestral-latest", {
+      inputTokens: 1_000_000,
+      outputTokens: 500_000,
+      cacheReadTokens: 1_000_000,
+      cacheWriteTokens: 0,
+    });
+    // 0.30 + 0.45 + 0.03 = 0.78
+    expect(cost.costUsd).toBeCloseTo(0.78, 9);
   });
 
   it("resolves exact matches, dot variants, and dated model suffixes to the longest match", () => {
