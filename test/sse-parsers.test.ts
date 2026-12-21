@@ -216,6 +216,45 @@ describe("provider request parsers & incremental SSE usage extractors", () => {
       cacheWriteTokens: 20,
     });
 
+    const titanExtractor = new BedrockUsageExtractor(false);
+    titanExtractor.onChunk(
+      JSON.stringify({
+        inputTextTokenCount: 12,
+        results: [{ tokenCount: 34, outputText: "ok" }],
+      }),
+    );
+    titanExtractor.finish();
+    expect(titanExtractor.getUsage()).toEqual({
+      inputTokens: 12,
+      outputTokens: 34,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+    });
+
+    const metricsExtractor = new BedrockUsageExtractor(false);
+    metricsExtractor.onChunk(
+      JSON.stringify({
+        "amazon-bedrock-invocationMetrics": {
+          inputTokenCount: 80,
+          outputTokenCount: 25,
+          cacheReadInputTokenCount: 10,
+          cacheWriteInputTokenCount: 5,
+        },
+      }),
+    );
+    metricsExtractor.finish();
+    expect(metricsExtractor.getUsage()).toEqual({
+      inputTokens: 80,
+      outputTokens: 25,
+      cacheReadTokens: 10,
+      cacheWriteTokens: 5,
+    });
+
+    const emptyUsageExtractor = new BedrockUsageExtractor(false);
+    emptyUsageExtractor.onChunk(JSON.stringify({ usage: {} }));
+    emptyUsageExtractor.finish();
+    expect(emptyUsageExtractor.getUsage()).toBeNull();
+
     const errResp = buildProviderBudgetError("bedrock", {
       kind: "session_usd",
       limit: 1,

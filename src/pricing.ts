@@ -44,6 +44,17 @@ const KNOWN_PROVIDER_PREFIXES = [
   "qwen/",
   "mistralai/",
   "mistral/",
+  "us.",
+  "eu.",
+  "ap.",
+  "apac.",
+  "global.",
+  "anthropic.",
+  "amazon.",
+  "meta.",
+  "mistral.",
+  "deepseek.",
+  "cohere.",
 ];
 
 const TOKENS_PER_MILLION = 1_000_000;

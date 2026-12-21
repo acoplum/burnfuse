@@ -859,10 +859,14 @@ export class BurnFuseProxy {
 
       const contentType = (upstreamRes.headers.get("content-type") ?? "").toLowerCase();
       const isSse = contentType.includes("text/event-stream");
+      const isBinaryEventStream = contentType.includes("application/vnd.amazon.eventstream");
+      const isStreaming = isSse || isBinaryEventStream;
       const shouldRestore =
-        this.scrubber.isReversibleEnabled() && this.scrubber.vault.hasEntries();
+        !isBinaryEventStream &&
+        this.scrubber.isReversibleEnabled() &&
+        this.scrubber.vault.hasEntries();
 
-      const responseHeaders = buildForwardResponseHeaders(upstreamRes.headers, isSse, {
+      const responseHeaders = buildForwardResponseHeaders(upstreamRes.headers, isStreaming, {
         budgetWarning: warning,
         loopWarning,
         redactedKinds: scrubResult.redactedKinds,

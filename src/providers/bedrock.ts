@@ -86,17 +86,20 @@ export function parseBedrockRequest(
   return {
     model,
     stream,
-    estimatedInputTokens: estimateTokensFromBytes(body.length),
+    estimatedInputTokens: isBillable ? estimateTokensFromBytes(body.length) : 0,
     estimatedOutputTokens,
     isBillable,
     body,
   };
 }
 
+const MAX_BEDROCK_JSON_CHUNKS_CHARS = 10_000_000;
+
 export class BedrockUsageExtractor implements UsageExtractor {
   private readonly isSse: boolean;
   private readonly sseParser: SseParser;
   private readonly jsonChunks: string[] = [];
+  private jsonChars = 0;
   private model: string | null = null;
   private usage: TokenUsage | null = null;
 
@@ -110,8 +113,9 @@ export class BedrockUsageExtractor implements UsageExtractor {
   onChunk(chunk: string): void {
     if (this.isSse) {
       this.sseParser.feed(chunk);
-    } else {
+    } else if (this.jsonChars + chunk.length <= MAX_BEDROCK_JSON_CHUNKS_CHARS) {
       this.jsonChunks.push(chunk);
+      this.jsonChars += chunk.length;
     }
   }
 
@@ -154,45 +158,87 @@ export class BedrockUsageExtractor implements UsageExtractor {
       this.model = obj["model"].trim();
     }
 
-    const usageObj =
-      obj["usage"] && typeof obj["usage"] === "object" && !Array.isArray(obj["usage"])
-        ? (obj["usage"] as Record<string, unknown>)
+    const metadataObj =
+      obj["metadata"] && typeof obj["metadata"] === "object" && !Array.isArray(obj["metadata"])
+        ? (obj["metadata"] as Record<string, unknown>)
+        : undefined;
+    const messageObj =
+      obj["message"] && typeof obj["message"] === "object" && !Array.isArray(obj["message"])
+        ? (obj["message"] as Record<string, unknown>)
+        : undefined;
+    const metricsObj =
+      obj["amazon-bedrock-invocationMetrics"] &&
+      typeof obj["amazon-bedrock-invocationMetrics"] === "object" &&
+      !Array.isArray(obj["amazon-bedrock-invocationMetrics"])
+        ? (obj["amazon-bedrock-invocationMetrics"] as Record<string, unknown>)
         : undefined;
 
-    if (usageObj) {
-      // Converse API uses camelCase; Anthropic InvokeModel uses snake_case.
-      const inputTokens =
-        readNonNegativeNumber(usageObj["inputTokens"]) ??
-        readNonNegativeNumber(usageObj["input_tokens"]) ??
-        0;
-      const outputTokens =
-        readNonNegativeNumber(usageObj["outputTokens"]) ??
-        readNonNegativeNumber(usageObj["output_tokens"]) ??
-        0;
-      const cacheReadTokens =
-        readNonNegativeNumber(usageObj["cacheReadInputTokens"]) ??
-        readNonNegativeNumber(usageObj["cache_read_input_tokens"]) ??
-        0;
-      const cacheWriteTokens =
-        readNonNegativeNumber(usageObj["cacheWriteInputTokens"]) ??
-        readNonNegativeNumber(usageObj["cache_creation_input_tokens"]) ??
-        0;
+    const usageCandidate =
+      obj["usage"] && typeof obj["usage"] === "object" && !Array.isArray(obj["usage"])
+        ? (obj["usage"] as Record<string, unknown>)
+        : metadataObj?.["usage"] &&
+            typeof metadataObj["usage"] === "object" &&
+            !Array.isArray(metadataObj["usage"])
+          ? (metadataObj["usage"] as Record<string, unknown>)
+          : messageObj?.["usage"] &&
+              typeof messageObj["usage"] === "object" &&
+              !Array.isArray(messageObj["usage"])
+            ? (messageObj["usage"] as Record<string, unknown>)
+            : metricsObj;
 
-      const current = this.usage ?? emptyUsage();
-      this.usage = {
-        inputTokens: Math.max(current.inputTokens, inputTokens),
-        outputTokens: Math.max(current.outputTokens, outputTokens),
-        cacheReadTokens: Math.max(current.cacheReadTokens, cacheReadTokens),
-        cacheWriteTokens: Math.max(current.cacheWriteTokens, cacheWriteTokens),
-      };
-      return;
+    if (usageCandidate) {
+      // Converse API uses camelCase; Anthropic InvokeModel uses snake_case; invocationMetrics uses *TokenCount.
+      const inputTokensRaw =
+        readNonNegativeNumber(usageCandidate["inputTokens"]) ??
+        readNonNegativeNumber(usageCandidate["input_tokens"]) ??
+        readNonNegativeNumber(usageCandidate["inputTokenCount"]);
+      const outputTokensRaw =
+        readNonNegativeNumber(usageCandidate["outputTokens"]) ??
+        readNonNegativeNumber(usageCandidate["output_tokens"]) ??
+        readNonNegativeNumber(usageCandidate["outputTokenCount"]);
+      const cacheReadRaw =
+        readNonNegativeNumber(usageCandidate["cacheReadInputTokens"]) ??
+        readNonNegativeNumber(usageCandidate["cache_read_input_tokens"]) ??
+        readNonNegativeNumber(usageCandidate["cacheReadInputTokenCount"]);
+      const cacheWriteRaw =
+        readNonNegativeNumber(usageCandidate["cacheWriteInputTokens"]) ??
+        readNonNegativeNumber(usageCandidate["cache_creation_input_tokens"]) ??
+        readNonNegativeNumber(usageCandidate["cacheWriteInputTokenCount"]);
+
+      if (
+        inputTokensRaw !== undefined ||
+        outputTokensRaw !== undefined ||
+        cacheReadRaw !== undefined ||
+        cacheWriteRaw !== undefined
+      ) {
+        const current = this.usage ?? emptyUsage();
+        this.usage = {
+          inputTokens: Math.max(current.inputTokens, inputTokensRaw ?? 0),
+          outputTokens: Math.max(current.outputTokens, outputTokensRaw ?? 0),
+          cacheReadTokens: Math.max(current.cacheReadTokens, cacheReadRaw ?? 0),
+          cacheWriteTokens: Math.max(current.cacheWriteTokens, cacheWriteRaw ?? 0),
+        };
+        return;
+      }
     }
 
-    // Meta Llama / Titan InvokeModel top-level token fields.
+    // Meta Llama / Titan InvokeModel token fields.
+    const firstResult =
+      Array.isArray(obj["results"]) &&
+      obj["results"].length > 0 &&
+      obj["results"][0] &&
+      typeof obj["results"][0] === "object" &&
+      !Array.isArray(obj["results"][0])
+        ? (obj["results"][0] as Record<string, unknown>)
+        : undefined;
+
     const promptCount =
       readNonNegativeNumber(obj["prompt_token_count"]) ??
       readNonNegativeNumber(obj["inputTextTokenCount"]);
-    const genCount = readNonNegativeNumber(obj["generation_token_count"]);
+    const genCount =
+      readNonNegativeNumber(obj["generation_token_count"]) ??
+      readNonNegativeNumber(obj["outputTextTokenCount"]) ??
+      readNonNegativeNumber(firstResult?.["tokenCount"]);
     if (promptCount !== undefined || genCount !== undefined) {
       const current = this.usage ?? emptyUsage();
       this.usage = {

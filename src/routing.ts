@@ -101,6 +101,14 @@ export function resolveRoute(rawUrl: string, upstream: UpstreamConfig): RouteRes
         },
       };
     }
+    return {
+      ok: false,
+      error: {
+        statusCode: 400,
+        message:
+          "Azure OpenAI deployment routes (/openai/deployments/...) require --upstream https://<resource>.openai.azure.com",
+      },
+    };
   }
 
   if (pathname === "/openai" || pathname.startsWith("/openai/")) {

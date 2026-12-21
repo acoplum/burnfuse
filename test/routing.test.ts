@@ -177,5 +177,15 @@ describe("routing & upstream URL joining", () => {
       expect(invokeViaPrefix.route.provider).toBe("bedrock");
       expect(invokeViaPrefix.route.wireFormat).toBe("bedrock");
     }
+
+    const azureWithoutUpstream = resolveRoute(
+      "/openai/deployments/gpt-4o-mini/chat/completions?api-version=2024-10-21",
+      AUTO_UPSTREAM,
+    );
+    expect(azureWithoutUpstream.ok).toBe(false);
+    if (!azureWithoutUpstream.ok) {
+      expect(azureWithoutUpstream.error.statusCode).toBe(400);
+      expect(azureWithoutUpstream.error.message).toContain("--upstream");
+    }
   });
 });

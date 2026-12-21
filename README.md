@@ -202,6 +202,7 @@ Appends one canonical sorted-keys JSON line per request (`allowed`, `redacted`, 
 - **Local receipt tamper-evidence scope:** The SHA-256 JSONL hash chain detects post-hoc edits, deletions, or reordering of entries in a local file, but cannot prevent a local process with write access from rewriting the entire file from line 1.
 - **Pre-egress estimation:** Token counts prior to upstream completion are conservatively estimated from request byte length and requested output limits; exact usage is reconciled once the response or SSE stream completes.
 - **Pattern & literal scrubber scope:** Deterministic literal and regex matching cannot catch arbitrary unstructured high-entropy secrets that are neither present in `.env*` nor matched by a known pattern, and reversible placeholder restoration only restores exact `[[BF_SECRET_NN]]` / `[[BF_PII_NN]]` markers echoed verbatim by the model.
+- **Bedrock SigV4 & Azure query parameters:** BurnFuse forwards request headers as-is without re-signing AWS SigV4 payloads (if secret redaction modifies the body, a pre-signed SigV4 digest would no longer match—use Bedrock API keys/bearer auth or disable egress modification for SigV4-signed traffic). Azure OpenAI deployment routes (`/openai/deployments/...`) preserve `api-version` query parameters when `--upstream https://<resource>.openai.azure.com` is configured.
 
 ## Roadmap
 
