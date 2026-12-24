@@ -255,6 +255,26 @@ describe("provider request parsers & incremental SSE usage extractors", () => {
     emptyUsageExtractor.finish();
     expect(emptyUsageExtractor.getUsage()).toBeNull();
 
+    const fallbackAfterEmptyUsage = new BedrockUsageExtractor(false);
+    fallbackAfterEmptyUsage.onChunk(
+      JSON.stringify({
+        usage: {},
+        message: { model: "claude-sonnet-4" },
+        "amazon-bedrock-invocationMetrics": {
+          inputTokenCount: 40,
+          outputTokenCount: 15,
+        },
+      }),
+    );
+    fallbackAfterEmptyUsage.finish();
+    expect(fallbackAfterEmptyUsage.getModel()).toBe("claude-sonnet-4");
+    expect(fallbackAfterEmptyUsage.getUsage()).toEqual({
+      inputTokens: 40,
+      outputTokens: 15,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+    });
+
     const errResp = buildProviderBudgetError("bedrock", {
       kind: "session_usd",
       limit: 1,

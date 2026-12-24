@@ -14,6 +14,18 @@ function readNonNegativeNumber(value: unknown): number | undefined {
   return undefined;
 }
 
+function tryParseJsonObject(body: Buffer): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(body.toString("utf8"));
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export function extractBedrockModelFromPath(upstreamPath: string): string | null {
   const match = upstreamPath.match(
     /\/model\/([^/]+)\/(?:invoke-with-response-stream|invoke|converse-stream|converse)(?:\/|$)/,
@@ -54,33 +66,28 @@ export function parseBedrockRequest(
   let model = pathModel;
   let estimatedOutputTokens = isBillable ? defaultOutputTokens : 0;
 
-  try {
-    const parsed: unknown = JSON.parse(body.toString("utf8"));
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      const obj = parsed as Record<string, unknown>;
-      if (!model && typeof obj["modelId"] === "string" && obj["modelId"].trim() !== "") {
-        model = obj["modelId"].trim();
-      }
-
-      const inferenceConfig =
-        obj["inferenceConfig"] &&
-        typeof obj["inferenceConfig"] === "object" &&
-        !Array.isArray(obj["inferenceConfig"])
-          ? (obj["inferenceConfig"] as Record<string, unknown>)
-          : undefined;
-
-      const maxTokens =
-        readNonNegativeNumber(inferenceConfig?.["maxTokens"]) ??
-        readNonNegativeNumber(obj["max_tokens"]) ??
-        readNonNegativeNumber(obj["maxTokens"]) ??
-        readNonNegativeNumber(obj["max_gen_len"]);
-
-      if (isBillable && maxTokens !== undefined) {
-        estimatedOutputTokens = maxTokens;
-      }
+  const obj = tryParseJsonObject(body);
+  if (obj) {
+    if (!model && typeof obj["modelId"] === "string" && obj["modelId"].trim() !== "") {
+      model = obj["modelId"].trim();
     }
-  } catch {
-    // Preserve raw payload if JSON parsing fails.
+
+    const inferenceConfig =
+      obj["inferenceConfig"] &&
+      typeof obj["inferenceConfig"] === "object" &&
+      !Array.isArray(obj["inferenceConfig"])
+        ? (obj["inferenceConfig"] as Record<string, unknown>)
+        : undefined;
+
+    const maxTokens =
+      readNonNegativeNumber(inferenceConfig?.["maxTokens"]) ??
+      readNonNegativeNumber(obj["max_tokens"]) ??
+      readNonNegativeNumber(obj["maxTokens"]) ??
+      readNonNegativeNumber(obj["max_gen_len"]);
+
+    if (isBillable && maxTokens !== undefined) {
+      estimatedOutputTokens = maxTokens;
+    }
   }
 
   return {
@@ -154,10 +161,6 @@ export class BedrockUsageExtractor implements UsageExtractor {
     }
 
     const obj = parsed as Record<string, unknown>;
-    if (typeof obj["model"] === "string" && obj["model"].trim() !== "") {
-      this.model = obj["model"].trim();
-    }
-
     const metadataObj =
       obj["metadata"] && typeof obj["metadata"] === "object" && !Array.isArray(obj["metadata"])
         ? (obj["metadata"] as Record<string, unknown>)
@@ -173,20 +176,24 @@ export class BedrockUsageExtractor implements UsageExtractor {
         ? (obj["amazon-bedrock-invocationMetrics"] as Record<string, unknown>)
         : undefined;
 
-    const usageCandidate =
-      obj["usage"] && typeof obj["usage"] === "object" && !Array.isArray(obj["usage"])
-        ? (obj["usage"] as Record<string, unknown>)
-        : metadataObj?.["usage"] &&
-            typeof metadataObj["usage"] === "object" &&
-            !Array.isArray(metadataObj["usage"])
-          ? (metadataObj["usage"] as Record<string, unknown>)
-          : messageObj?.["usage"] &&
-              typeof messageObj["usage"] === "object" &&
-              !Array.isArray(messageObj["usage"])
-            ? (messageObj["usage"] as Record<string, unknown>)
-            : metricsObj;
+    if (typeof obj["model"] === "string" && obj["model"].trim() !== "") {
+      this.model = obj["model"].trim();
+    } else if (typeof messageObj?.["model"] === "string" && messageObj["model"].trim() !== "") {
+      this.model = messageObj["model"].trim();
+    }
 
-    if (usageCandidate) {
+    const usageCandidates = [
+      obj["usage"],
+      metadataObj?.["usage"],
+      messageObj?.["usage"],
+      metricsObj,
+    ];
+
+    for (const candidate of usageCandidates) {
+      if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
+        continue;
+      }
+      const usageCandidate = candidate as Record<string, unknown>;
       // Converse API uses camelCase; Anthropic InvokeModel uses snake_case; invocationMetrics uses *TokenCount.
       const inputTokensRaw =
         readNonNegativeNumber(usageCandidate["inputTokens"]) ??
