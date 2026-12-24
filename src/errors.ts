@@ -73,6 +73,10 @@ function buildProviderRateLimitPayload(wireFormat: WireFormat, message: string):
           status: "RESOURCE_EXHAUSTED",
         },
       };
+    case "bedrock":
+      return {
+        message,
+      };
   }
 }
 

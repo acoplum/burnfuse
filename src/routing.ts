@@ -43,6 +43,10 @@ export function joinUpstreamUrl(baseUrl: string, requestPath: string, search: st
 }
 
 export function detectWireFormatFromPath(pathname: string): WireFormat {
+  if (/^\/model\/[^/]+\/(?:invoke|invoke-with-response-stream|converse|converse-stream)(?:\/|$)/.test(pathname)) {
+    return "bedrock";
+  }
+
   if (
     pathname.includes(":generateContent") ||
     pathname.includes(":streamGenerateContent") ||
@@ -81,6 +85,28 @@ export function resolveRoute(rawUrl: string, upstream: UpstreamConfig): RouteRes
         wireFormat: "anthropic",
         upstreamPath,
         upstreamUrl: joinUpstreamUrl(base, upstreamPath, search),
+      },
+    };
+  }
+
+  if (pathname.startsWith("/openai/deployments/")) {
+    if (upstream.mode === "custom" && upstream.url) {
+      return {
+        ok: true,
+        route: {
+          provider: "azure",
+          wireFormat: "openai",
+          upstreamPath: pathname,
+          upstreamUrl: joinUpstreamUrl(upstream.url, pathname, search),
+        },
+      };
+    }
+    return {
+      ok: false,
+      error: {
+        statusCode: 400,
+        message:
+          "Azure OpenAI deployment routes (/openai/deployments/...) require --upstream https://<resource>.openai.azure.com",
       },
     };
   }
@@ -134,10 +160,16 @@ export function resolveRoute(rawUrl: string, upstream: UpstreamConfig): RouteRes
     }
     const upstreamPath = stripPrefix(pathname, "/upstream");
     const wireFormat = detectWireFormatFromPath(upstreamPath);
+    const provider: ProviderId =
+      wireFormat === "bedrock"
+        ? "bedrock"
+        : upstreamPath.startsWith("/openai/deployments/")
+          ? "azure"
+          : "upstream";
     return {
       ok: true,
       route: {
-        provider: "upstream",
+        provider,
         wireFormat,
         upstreamPath,
         upstreamUrl: joinUpstreamUrl(upstream.url, upstreamPath, search),
@@ -195,10 +227,16 @@ export function resolveRoute(rawUrl: string, upstream: UpstreamConfig): RouteRes
 
   if (upstream.mode === "custom" && upstream.url) {
     const wireFormat = detectWireFormatFromPath(pathname);
+    const provider: ProviderId =
+      wireFormat === "bedrock"
+        ? "bedrock"
+        : pathname.startsWith("/openai/deployments/")
+          ? "azure"
+          : "upstream";
     return {
       ok: true,
       route: {
-        provider: "upstream",
+        provider,
         wireFormat,
         upstreamPath: pathname,
         upstreamUrl: joinUpstreamUrl(upstream.url, pathname, search),

@@ -694,4 +694,136 @@ describe("BurnFuseProxy real HTTP/SSE integration", () => {
     // claude-haiku-4-5: (1000*1 + 500*5) / 1M = $0.0035
     expect(proxy.budget.getSnapshot().sessionSpentUsd).toBeCloseTo(0.0035, 7);
   });
+
+  it("rejects Azure /openai/deployments/* without custom --upstream with HTTP 400 and zero upstream calls", async () => {
+    let hits = 0;
+    const upstream = await startMockServer((_req, res) => {
+      hits += 1;
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ ok: true }));
+    });
+    cleanups.push(() => upstream.close());
+
+    const { url } = await launchProxy(
+      makeProxyConfig({
+        upstream: {
+          mode: "auto",
+          anthropic: upstream.url,
+          openai: upstream.url,
+          gemini: upstream.url,
+        },
+      }),
+    );
+
+    const resp = await fetch(
+      `${url}/openai/deployments/gpt-4o-mini/chat/completions?api-version=2024-10-21`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", "api-key": "test-azure-key" },
+        body: JSON.stringify({
+          model: "gpt-4o-mini",
+          messages: [{ role: "user", content: "hello" }],
+        }),
+      },
+    );
+    expect(resp.status).toBe(400);
+    expect(hits).toBe(0);
+  });
+
+  it("forwards Azure /openai/deployments/* with api-key and api-version and reconciles usage", async () => {
+    let seenUrl = "";
+    let seenApiKey = "";
+    const upstream = await startMockServer(async (req, res) => {
+      seenUrl = req.url ?? "";
+      seenApiKey = String(req.headers["api-key"] ?? "");
+      await readBody(req);
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          model: "gpt-4o-mini",
+          usage: { prompt_tokens: 1_000_000, completion_tokens: 1_000_000 },
+          choices: [{ message: { role: "assistant", content: "hi" } }],
+        }),
+      );
+    });
+    cleanups.push(() => upstream.close());
+
+    const { proxy, url } = await launchProxy(
+      makeProxyConfig({
+        upstream: {
+          mode: "custom",
+          url: upstream.url,
+          anthropic: upstream.url,
+          openai: upstream.url,
+          gemini: upstream.url,
+        },
+      }),
+    );
+
+    const resp = await fetch(
+      `${url}/openai/deployments/gpt-4o-mini/chat/completions?api-version=2024-10-21`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", "api-key": "azure-secret-key" },
+        body: JSON.stringify({
+          model: "gpt-4o-mini",
+          messages: [{ role: "user", content: "hello" }],
+        }),
+      },
+    );
+    expect(resp.status).toBe(200);
+    await resp.json();
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(seenUrl).toBe("/openai/deployments/gpt-4o-mini/chat/completions?api-version=2024-10-21");
+    expect(seenApiKey).toBe("azure-secret-key");
+    // gpt-4o-mini: (1M*0.15 + 1M*0.60) / 1M = $0.75
+    expect(proxy.budget.getSnapshot().sessionSpentUsd).toBeCloseTo(0.75, 7);
+  });
+
+  it("streams Bedrock application/vnd.amazon.eventstream byte-for-byte uncorrupted with reversible_placeholders enabled", async () => {
+    // Raw binary frame with invalid UTF-8 bytes (0xff, 0xfe, 0x80, 0x00) to prove zero UTF-8 re-encoding.
+    const binaryFrame = Buffer.from([0x00, 0x00, 0x00, 0x10, 0xff, 0xfe, 0x80, 0x01, 0xde, 0xad, 0xbe, 0xef]);
+    const upstream = await startMockServer(async (req, res) => {
+      await readBody(req);
+      res.writeHead(200, { "content-type": "application/vnd.amazon.eventstream" });
+      res.write(binaryFrame);
+      res.end();
+    });
+    cleanups.push(() => upstream.close());
+
+    const { url } = await launchProxy(
+      makeProxyConfig({
+        upstream: {
+          mode: "custom",
+          url: upstream.url,
+          anthropic: upstream.url,
+          openai: upstream.url,
+          gemini: upstream.url,
+        },
+        egress: {
+          ...DEFAULT_CONFIG.egress,
+          secrets: "redact",
+          reversible_placeholders: true,
+        },
+      }),
+    );
+
+    // Include a fake GitHub token so the scrubber vault has an entry and reversible restoration would otherwise activate.
+    const resp = await fetch(`${url}/model/us.anthropic.claude-sonnet-4-20250514-v1:0/converse-stream`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        messages: [
+          {
+            role: "user",
+            content: [{ text: "token ghp_1234567890abcdefghijklmnopqrstuvwxyz" }],
+          },
+        ],
+      }),
+    });
+    expect(resp.status).toBe(200);
+    const received = Buffer.from(await resp.arrayBuffer());
+    expect(received.equals(binaryFrame)).toBe(true);
+  });
 });

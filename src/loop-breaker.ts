@@ -8,6 +8,7 @@ const VOLATILE_KEYS = new Set([
   "call_id",
   "tool_call_id",
   "tool_use_id",
+  "tooluseid",
   "item_id",
   "message_id",
   "msg_id",

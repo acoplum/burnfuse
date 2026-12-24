@@ -859,10 +859,14 @@ export class BurnFuseProxy {
 
       const contentType = (upstreamRes.headers.get("content-type") ?? "").toLowerCase();
       const isSse = contentType.includes("text/event-stream");
+      const isBinaryEventStream = contentType.includes("application/vnd.amazon.eventstream");
+      const isStreaming = isSse || isBinaryEventStream;
       const shouldRestore =
-        this.scrubber.isReversibleEnabled() && this.scrubber.vault.hasEntries();
+        !isBinaryEventStream &&
+        this.scrubber.isReversibleEnabled() &&
+        this.scrubber.vault.hasEntries();
 
-      const responseHeaders = buildForwardResponseHeaders(upstreamRes.headers, isSse, {
+      const responseHeaders = buildForwardResponseHeaders(upstreamRes.headers, isStreaming, {
         budgetWarning: warning,
         loopWarning,
         redactedKinds: scrubResult.redactedKinds,
@@ -897,8 +901,8 @@ export class BurnFuseProxy {
             reader.releaseLock();
           }
         }
-        const trailingText = decoder.decode();
-        if (trailingText.length > 0) {
+        const trailingText = isBinaryEventStream ? "" : decoder.decode();
+        if (!isBinaryEventStream && trailingText.length > 0) {
           extractor.onChunk(trailingText);
         }
         extractor.finish();
@@ -962,8 +966,8 @@ export class BurnFuseProxy {
               }
 
               responseByteCount += value.byteLength;
-              const decodedText = decoder.decode(value, { stream: true });
-              if (decodedText.length > 0) {
+              const decodedText = isBinaryEventStream ? "" : decoder.decode(value, { stream: true });
+              if (!isBinaryEventStream && decodedText.length > 0) {
                 extractor.onChunk(decodedText);
               }
 
@@ -990,8 +994,8 @@ export class BurnFuseProxy {
           }
         }
 
-        const trailingText = decoder.decode();
-        if (trailingText.length > 0) {
+        const trailingText = isBinaryEventStream ? "" : decoder.decode();
+        if (!isBinaryEventStream && trailingText.length > 0) {
           extractor.onChunk(trailingText);
         }
         extractor.finish();
@@ -1053,7 +1057,7 @@ export class BurnFuseProxy {
           model: effectiveModel,
           statusCode: upstreamRes.status,
           action: telemetryAction,
-          stream: parsedRequest.stream || isSse,
+          stream: parsedRequest.stream || isStreaming,
           estimatedCostUsd,
           actualCostUsd,
           usage: finalUsage,

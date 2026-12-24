@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   AnthropicUsageExtractor,
+  BedrockUsageExtractor,
   GeminiUsageExtractor,
   OpenAiUsageExtractor,
+  parseBedrockRequest,
   parseOpenAiRequest,
 } from "../src/providers/index.js";
+import { buildProviderBudgetError } from "../src/errors.js";
 
 describe("provider request parsers & incremental SSE usage extractors", () => {
   it("parses Anthropic SSE message_start and message_delta across arbitrary chunk splits", () => {
@@ -142,5 +145,145 @@ describe("provider request parsers & incremental SSE usage extractors", () => {
       cacheReadTokens: 0,
       cacheWriteTokens: 0,
     });
+  });
+
+  it("extracts Azure deployment model from path and parses Bedrock Converse/InvokeModel usage and 429 errors", () => {
+    const azureBody = Buffer.from(
+      JSON.stringify({ messages: [{ role: "user", content: "hi" }], max_tokens: 256 }),
+      "utf8",
+    );
+    const parsedAzure = parseOpenAiRequest(
+      "POST",
+      "/openai/deployments/gpt-4o-prod/chat/completions",
+      azureBody,
+      4096,
+    );
+    expect(parsedAzure.model).toBe("gpt-4o-prod");
+    expect(parsedAzure.estimatedOutputTokens).toBe(256);
+
+    const bedrockBody = Buffer.from(
+      JSON.stringify({
+        messages: [{ role: "user", content: [{ text: "hello" }] }],
+        inferenceConfig: { maxTokens: 512 },
+      }),
+      "utf8",
+    );
+    const parsedBedrock = parseBedrockRequest(
+      "POST",
+      "/model/anthropic.claude-3-5-sonnet-20241022-v2%3A0/converse",
+      bedrockBody,
+      4096,
+    );
+    expect(parsedBedrock.model).toBe("anthropic.claude-3-5-sonnet-20241022-v2:0");
+    expect(parsedBedrock.stream).toBe(false);
+    expect(parsedBedrock.estimatedOutputTokens).toBe(512);
+
+    const converseExtractor = new BedrockUsageExtractor(false);
+    converseExtractor.onChunk(
+      JSON.stringify({
+        usage: {
+          inputTokens: 200,
+          outputTokens: 60,
+          cacheReadInputTokens: 100,
+          cacheWriteInputTokens: 50,
+        },
+      }),
+    );
+    converseExtractor.finish();
+    expect(converseExtractor.getUsage()).toEqual({
+      inputTokens: 200,
+      outputTokens: 60,
+      cacheReadTokens: 100,
+      cacheWriteTokens: 50,
+    });
+
+    const invokeExtractor = new BedrockUsageExtractor(false);
+    invokeExtractor.onChunk(
+      JSON.stringify({
+        usage: {
+          input_tokens: 150,
+          output_tokens: 45,
+          cache_read_input_tokens: 30,
+          cache_creation_input_tokens: 20,
+        },
+      }),
+    );
+    invokeExtractor.finish();
+    expect(invokeExtractor.getUsage()).toEqual({
+      inputTokens: 150,
+      outputTokens: 45,
+      cacheReadTokens: 30,
+      cacheWriteTokens: 20,
+    });
+
+    const titanExtractor = new BedrockUsageExtractor(false);
+    titanExtractor.onChunk(
+      JSON.stringify({
+        inputTextTokenCount: 12,
+        results: [{ tokenCount: 34, outputText: "ok" }],
+      }),
+    );
+    titanExtractor.finish();
+    expect(titanExtractor.getUsage()).toEqual({
+      inputTokens: 12,
+      outputTokens: 34,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+    });
+
+    const metricsExtractor = new BedrockUsageExtractor(false);
+    metricsExtractor.onChunk(
+      JSON.stringify({
+        "amazon-bedrock-invocationMetrics": {
+          inputTokenCount: 80,
+          outputTokenCount: 25,
+          cacheReadInputTokenCount: 10,
+          cacheWriteInputTokenCount: 5,
+        },
+      }),
+    );
+    metricsExtractor.finish();
+    expect(metricsExtractor.getUsage()).toEqual({
+      inputTokens: 80,
+      outputTokens: 25,
+      cacheReadTokens: 10,
+      cacheWriteTokens: 5,
+    });
+
+    const emptyUsageExtractor = new BedrockUsageExtractor(false);
+    emptyUsageExtractor.onChunk(JSON.stringify({ usage: {} }));
+    emptyUsageExtractor.finish();
+    expect(emptyUsageExtractor.getUsage()).toBeNull();
+
+    const fallbackAfterEmptyUsage = new BedrockUsageExtractor(false);
+    fallbackAfterEmptyUsage.onChunk(
+      JSON.stringify({
+        usage: {},
+        message: { model: "claude-sonnet-4" },
+        "amazon-bedrock-invocationMetrics": {
+          inputTokenCount: 40,
+          outputTokenCount: 15,
+        },
+      }),
+    );
+    fallbackAfterEmptyUsage.finish();
+    expect(fallbackAfterEmptyUsage.getModel()).toBe("claude-sonnet-4");
+    expect(fallbackAfterEmptyUsage.getUsage()).toEqual({
+      inputTokens: 40,
+      outputTokens: 15,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+    });
+
+    const errResp = buildProviderBudgetError("bedrock", {
+      kind: "session_usd",
+      limit: 1,
+      spentUsd: 1,
+      reservedUsd: 0,
+      estimatedUsd: 0.1,
+      message: "Budget exceeded",
+    });
+    expect(errResp.statusCode).toBe(429);
+    expect(JSON.parse(errResp.body)).toEqual({ message: "Budget exceeded" });
   });
 });

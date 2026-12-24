@@ -21,6 +21,13 @@ describe("PricingCatalog", () => {
     expect(normalizeModelName("openrouter/deepseek/deepseek-chat")).toBe("deepseek-chat");
     expect(normalizeModelName("openrouter/qwen/qwen3-coder")).toBe("qwen3-coder");
     expect(normalizeModelName("openrouter/mistralai/codestral-latest")).toBe("codestral-latest");
+    expect(normalizeModelName("us.anthropic.claude-sonnet-4-20250514-v1:0")).toBe(
+      "claude-sonnet-4-20250514-v1:0",
+    );
+    expect(normalizeModelName("eu.anthropic.claude-3-5-sonnet-20241022-v2:0")).toBe(
+      "claude-3-5-sonnet-20241022-v2:0",
+    );
+    expect(normalizeModelName("amazon.nova-pro-v1:0")).toBe("nova-pro-v1:0");
   });
 
   it("resolves DeepSeek, Qwen, and Mistral models with OpenRouter prefixes and calculates cost", () => {
