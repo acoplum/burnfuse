@@ -122,7 +122,34 @@ npx github:acoplum/burnfuse wrap --upstream http://127.0.0.1:20128/v1 --cap 5.00
 
 See the step-by-step guide (including multi-agent `x-burnfuse-session` isolation and local OTel collector Docker Compose recipes) in [docs/omniroute.md](docs/omniroute.md).
 
-### 5. Opt-In OpenTelemetry GenAI (`v1.26+`) Export
+### 5. AWS Bedrock and Azure OpenAI (Custom Upstream)
+
+Bedrock and Azure OpenAI run through custom upstream mode: point `--upstream` at the provider endpoint and send requests to BurnFuse with the provider's own paths. Run one BurnFuse instance per provider, since `--upstream` takes a single URL.
+
+**AWS Bedrock:**
+
+```bash
+npx github:acoplum/burnfuse --upstream https://bedrock-runtime.us-east-1.amazonaws.com --cap 5.00 --redact-env
+```
+
+Use your AWS region in the upstream host. Point your client's endpoint (base URL) at `http://127.0.0.1:4141` and keep the Bedrock paths, for example `POST http://127.0.0.1:4141/model/<modelId>/converse`.
+
+- **SigV4 limitation:** Client-side AWS SigV4 signs the `Host` header, which changes when BurnFuse forwards from `127.0.0.1` to `bedrock-runtime.<region>.amazonaws.com`, so SigV4-signed requests will not verify. Use a Bedrock API key (`Authorization: Bearer ...`) or an upstream SigV4 re-signing gateway instead.
+- **EventStream placeholders are not restored:** Binary `application/vnd.amazon.eventstream` responses (for example `invoke-with-response-stream` and `converse-stream`) pass through untouched, skipping reversible placeholder restoration. Even with reversible placeholders enabled, your client can receive a literal `[[BF_SECRET_01]]` placeholder in streamed output and write it to a file as-is.
+- **Streaming usage is an estimate for now:** Because EventStream responses are not parsed for usage, streaming Bedrock requests are charged from the pre-egress byte-length estimate and are not reconciled against actual usage from the stream.
+
+**Azure OpenAI:**
+
+```bash
+npx github:acoplum/burnfuse --upstream https://<resource>.openai.azure.com --cap 5.00 --redact-env
+```
+
+Replace `<resource>` with your Azure OpenAI resource name. Point your client's endpoint (base URL) at `http://127.0.0.1:4141` and keep the Azure deployment path, including the `api-version` query parameter, for example `POST http://127.0.0.1:4141/openai/deployments/<deployment>/chat/completions?api-version=2024-10-21`.
+
+- **`api-version` is required:** Azure OpenAI clients must include the `api-version` query parameter; BurnFuse preserves it verbatim and does not inject a default. Automatic `stream_options.include_usage` injection on streaming `/chat/completions` requires `api-version >= 2024-08-01-preview` (GA `2024-10-21`).
+- Your `api-key` header is forwarded to Azure as-is; BurnFuse never stores it. Streaming (SSE) usage extraction and placeholder restore work the same as direct OpenAI traffic.
+
+### 6. Opt-In OpenTelemetry GenAI (`v1.26+`) Export
 
 OpenTelemetry export is **strictly disabled by default** (zero network calls when empty). To emit lightweight OTLP/HTTP JSON trace spans to any OTel Collector (Grafana Tempo, Jaeger, Arize Phoenix, etc.) with zero external OTel SDK dependencies:
 
@@ -132,7 +159,7 @@ npx github:acoplum/burnfuse --cap 5.00 --otel-endpoint http://127.0.0.1:4318/v1/
 
 Or configure `receipt.otel_endpoint` in `.burnfuse.yaml`. Exported spans carry standard GenAI attributes (`gen_ai.system`, `gen_ai.request.model`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `gen_ai.usage.cache_read_input_tokens`) plus `burnfuse.cost_usd`, `burnfuse.action`, and `burnfuse.redacted_kinds`. **Prompts, responses, and raw secrets/PII are never included in OTel spans.** Collector outages time out asynchronously (2s) and never block or fail proxied requests.
 
-### 6. Coding Agent Skill
+### 7. Coding Agent Skill
 
 An English-first agent skill teaching coding agents how to run under `burnfuse wrap`, respect HTTP `429` circuit-breaker headers, and verify receipts is bundled at [skills/burnfuse/SKILL.md](skills/burnfuse/SKILL.md).
 
