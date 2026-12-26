@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Bedrock and Azure OpenAI setup examples (#16):** documented the
+  `--upstream` value and client base URL for both providers in the
+  README Quickstart, including the Bedrock SigV4 limitation, the
+  EventStream placeholder-restore caveat, estimated Bedrock streaming
+  usage, and the Azure `api-version` requirement.
+
 ## [0.2.0] - 2026-12-19
 
 ### Added
