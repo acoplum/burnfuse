@@ -1,4 +1,10 @@
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import {
+  createServer,
+  request as httpRequest,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse,
+} from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { DEFAULT_CONFIG, type BurnFuseConfig } from "../src/config.js";
@@ -728,6 +734,153 @@ describe("BurnFuseProxy real HTTP/SSE integration", () => {
     );
     expect(resp.status).toBe(400);
     expect(hits).toBe(0);
+  });
+
+  it("blocks non-canonical Azure deployment path variants without --upstream with HTTP 400 and zero egress", async () => {
+    let hits = 0;
+    const seenUrls: string[] = [];
+    const upstream = await startMockServer(async (req, res) => {
+      hits += 1;
+      seenUrls.push(req.url ?? "");
+      await readBody(req);
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          model: "gpt-4o-mini",
+          usage: { prompt_tokens: 10, completion_tokens: 5 },
+          choices: [{ message: { role: "assistant", content: "ok" } }],
+        }),
+      );
+    });
+    cleanups.push(() => upstream.close());
+
+    const { proxy } = await launchProxy(
+      makeProxyConfig({
+        upstream: {
+          mode: "auto",
+          anthropic: upstream.url,
+          openai: upstream.url,
+          gemini: upstream.url,
+        },
+      }),
+    );
+
+    const bound = proxy.getAddress()!;
+    const sendRawRequest = (
+      rawPath: string,
+    ): Promise<{ statusCode: number; body: string }> =>
+      new Promise((resolve, reject) => {
+        const payload = JSON.stringify({
+          model: "gpt-4o-mini",
+          messages: [{ role: "user", content: `hello ${rawPath}` }],
+        });
+        const req = httpRequest(
+          {
+            host: bound.host,
+            port: bound.port,
+            method: "POST",
+            path: rawPath,
+            headers: {
+              "content-type": "application/json",
+              "content-length": String(Buffer.byteLength(payload)),
+              "api-key": "azure-secret-must-not-leak",
+            },
+          },
+          (res) => {
+            const chunks: Buffer[] = [];
+            res.on("data", (chunk: Buffer) => chunks.push(chunk));
+            res.on("end", () => {
+              resolve({
+                statusCode: res.statusCode ?? 0,
+                body: Buffer.concat(chunks).toString("utf8"),
+              });
+            });
+          },
+        );
+        req.on("error", reject);
+        req.end(payload);
+      });
+
+    // Use raw http.request so client-side URL normalization never strips dot-segments or duplicate slashes.
+    const nonCanonicalPaths = [
+      "/openai/deployments",
+      "/openai/deployments?api-version=2024-02-01",
+      "//openai/deployments/gpt-4o-mini/chat/completions",
+      "/openai//deployments/gpt-4o-mini/chat/completions",
+      "/OpenAI/Deployments/gpt-4o-mini/chat/completions",
+      "/OPENAI/deployments/gpt-4o-mini/chat/completions",
+      "/%6fpenai/deployments/gpt-4o-mini/chat/completions",
+      "/openai/%64eployments/gpt-4o-mini/chat/completions",
+      "/openai%2fdeployments/gpt-4o-mini/chat/completions",
+      "/openai/%2564eployments/gpt-4o-mini/chat/completions",
+      "/openai/%64eployments/%ZZ",
+      "/foo/../openai/deployments/gpt-4o-mini/chat/completions",
+      "/openai/./deployments/gpt-4o-mini/chat/completions",
+      "/openai//../deployments/gpt-4o-mini/chat/completions",
+      // Absolute-form with extra slashes
+      "http:///h/openai/deployments/m",
+      "http:////h/openai/deployments/m",
+      "ws:///h/openai/deployments/m",
+      // %2e%2e / .%2e combined with %3f / %23 / %2f
+      "/openai/x%3f/%2e%2e/%64eployments/m",
+      "/openai/x%23/%2e%2e/%64eployments/m",
+      "/openai/x%2Fy/%2e%2e/%64eployments/m",
+      "/openai/x%3f/.%2e/%44EPLOYMENTS/m",
+      // Hardened segment variants and excessive nested percent-encoding
+      "/openai/deployments;a=b/m",
+      "/openai/deployments./m",
+      "/openai/deployments%20./chat/completions?api-version=2024-02-01",
+      "/openai/deployments.%20./m",
+      "/openai/deployments%20%2e/m",
+      "/openai/deployments%20.%20./m",
+      "/openai%20./deployments/m",
+      "/openai%20%2e/deployments/m",
+      "/openai/%20deployments/m",
+      "/openai/deployments%20/m",
+      "/openai/deployments%00/m",
+      "/openai/deployments%ZZ/m",
+      "/openai/openai/deployments/m",
+      // Intermediate segments normalizing to empty or dot-segments
+      "/openai/;x/deployments/m",
+      "/openai/%20/deployments/m",
+      "/openai/%00/deployments/m",
+      "/openai/.;/deployments/m",
+      "/openai/%20./deployments/m",
+      "/openai/.%20/deployments/m",
+      "/openai/x/..;/deployments/m",
+      "/openai/x/..%3b/deployments/m",
+      "/openai/x/..%20/deployments/m",
+      `/openai/%${"25".repeat(33)}64eployments/m`,
+    ];
+
+    for (const rawPath of nonCanonicalPaths) {
+      const resp = await sendRawRequest(rawPath);
+      expect(resp.statusCode, `expected HTTP 400 for ${rawPath}`).toBe(400);
+      const parsed = JSON.parse(resp.body) as { error: { type: string; message: string } };
+      expect(parsed.error.type).toBe("burnfuse_route_error");
+      expect(parsed.error.message).toContain("--upstream");
+    }
+
+    // Zero egress for every blocked variant.
+    expect(hits).toBe(0);
+
+    // Legitimate /openai/* and leading-// routes continue reaching upstream with prefixes stripped.
+    const legOpenAi = await sendRawRequest("/openai/v1/chat/completions");
+    expect(legOpenAi.statusCode).toBe(200);
+    const legDoubleOpenAi = await sendRawRequest("//openai/v1/chat/completions");
+    expect(legDoubleOpenAi.statusCode).toBe(200);
+    const legDoubleAnthropic = await sendRawRequest("//anthropic/v1/messages");
+    expect(legDoubleAnthropic.statusCode).toBe(200);
+    const legDoubleGemini = await sendRawRequest("//gemini/v1beta/models/x:generateContent");
+    expect(legDoubleGemini.statusCode).toBe(200);
+
+    expect(hits).toBe(4);
+    expect(seenUrls).toEqual([
+      "/v1/chat/completions",
+      "/v1/chat/completions",
+      "/v1/messages",
+      "/v1beta/models/x:generateContent",
+    ]);
   });
 
   it("forwards Azure /openai/deployments/* with api-key and api-version and reconciles usage", async () => {
